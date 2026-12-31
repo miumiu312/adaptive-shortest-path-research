@@ -21,7 +21,7 @@ BETA_FINAL = 2
 
 def calculate_heuristic(start, goal):
     # Для координатных вершин используется евклидово расстояние.
-    # Для целочисленных и других идентификаторов используется ноль.
+    # Для остальных идентификаторов используется нулевая эвристика.
 
     if not isinstance(start, (tuple, list)):
         return 0.0
@@ -41,13 +41,40 @@ def calculate_heuristic(start, goal):
     return heuristic(start, goal)
 
 
+def get_neighbors(graph, node):
+    # Получение соседей независимо от формата хранения графа.
+
+    neighbors = graph.get(node, {})
+
+    if isinstance(neighbors, dict):
+        return neighbors.items()
+
+    if isinstance(neighbors, (list, tuple)):
+        result = []
+
+        for edge in neighbors:
+            if not isinstance(edge, (list, tuple)) or len(edge) != 2:
+                raise ValueError(
+                    f"Некорректное описание ребра для вершины {node}: {edge}"
+                )
+
+            neighbor, weight = edge
+            result.append((neighbor, weight))
+
+        return result
+
+    raise TypeError(
+        f"Неподдерживаемый формат списка соседей вершины {node}"
+    )
+
+
 def update_k(
     current_k,
     gap,
     alpha=ALPHA_FINAL,
     beta=BETA_FINAL
 ):
-    # Изменение K в зависимости от разрыва оценок кандидатов.
+    # Изменение размера поискового набора K.
 
     if gap < LOW:
         new_k = current_k + min(alpha, MAX_K_CHANGE)
@@ -86,7 +113,7 @@ def limited_search(
             "expanded_steps": []
         }
 
-    # Обработка случая, когда начало и конец совпадают.
+    # Обработка совпадающих начальной и конечной вершин.
 
     if start == goal:
         return {
@@ -119,7 +146,7 @@ def limited_search(
         (initial_h, 0.0, next(counter), start)
     )
 
-    # Выбор начального значения K.
+    # Начальное значение K.
 
     current_k = (
         K_START
@@ -128,6 +155,7 @@ def limited_search(
     )
 
     expanded_states = []
+    expanded_set = set()
     expanded_steps = []
 
     expanded = 0
@@ -139,8 +167,7 @@ def limited_search(
 
     while main_queue or reserve_queue:
 
-        # Перенос кандидатов из резервной очереди,
-        # если основная очередь опустела.
+        # Возвращение резервных кандидатов в основной поиск.
 
         if not main_queue:
             activated = 0
@@ -151,6 +178,9 @@ def limited_search(
                 score, distance, _, node = candidate
 
                 if distance != distances.get(node, math.inf):
+                    continue
+
+                if node in expanded_set:
                     continue
 
                 heapq.heappush(
@@ -180,9 +210,10 @@ def limited_search(
         ):
             continue
 
-        if current in expanded_states:
+        if current in expanded_set:
             continue
 
+        expanded_set.add(current)
         expanded_states.append(current)
         expanded += 1
 
@@ -228,9 +259,9 @@ def limited_search(
 
         candidates = []
 
-        # Формирование списка соседних вершин.
+        # Получение соседей текущей вершины.
 
-        for neighbor, weight in graph.get(current, {}).items():
+        for neighbor, weight in get_neighbors(graph, current):
 
             if weight < 0:
                 raise ValueError(
@@ -294,8 +325,7 @@ def limited_search(
                 switches += 1
                 current_k = new_k
 
-        # Разделение кандидатов между основной
-        # и резервной очередями.
+        # Распределение кандидатов между двумя очередями.
 
         selected_count = min(
             current_k,
